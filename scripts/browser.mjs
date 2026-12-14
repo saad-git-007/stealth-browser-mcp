@@ -30,6 +30,7 @@ const PROFILE = process.env.BROWSER_USE_PROFILE ||
   path.join(os.homedir(), 'snap/firefox/common/browser-use-profile');
 
 const FIREFOX_CANDIDATES = [
+  '/snap/bin/firefox', // snap launcher: runs even when no inner snap binary works with this system's glibc
   '/snap/firefox/current/usr/lib/firefox/firefox',
   '/snap/firefox/current/usr/lib/firefox/firefox-bin',
   '/usr/lib/firefox/firefox',
@@ -41,6 +42,9 @@ let _FIREFOX = null;
 // candidate by actually running `--version` and fall back to other revisions.
 function firefoxBinary() {
   if (_FIREFOX !== null) return _FIREFOX;
+  // explicit override wins
+  const forced = process.env.BROWSER_USE_FIREFOX;
+  if (forced && fs.existsSync(forced)) return (_FIREFOX = forced);
   const ok = (f) => {
     try {
       const r = spawnSync(f, ['--version'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -129,6 +133,10 @@ user_pref("media.peerconnection.ice.default_address_only", true); // no other ad
 user_pref("privacy.resistFingerprinting", true);          // uniform canvas/WebGL/fonts; per-site timezone+concurrency randomization
 user_pref("privacy.fingerprintingProtection.enabled", true); // hide platform details from probes
 user_pref("network.http.referer.XOriginPolicy", 2);       // stop cross-site Referer leakage
+// Dedicated automation profile: never save or autofill passwords.
+user_pref("signon.rememberSignons", false);
+user_pref("signon.autofillForms", false);
+user_pref("signon.generation.enabled", false);
 `;
 // hides the #remote-control-icon cue in the URL bar even if the JS guard ever changes
 const CHROME_CSS = `/* browser-use: hide the Firefox remote-control cue */
