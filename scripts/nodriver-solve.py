@@ -1,5 +1,11 @@
-import asyncio, json, random, re, shutil, sys, tempfile
+import asyncio, atexit, json, os, random, re, shutil, sys, tempfile
 import nodriver as uc
+import nodriver.core.util as _uc_util
+# nodriver registers an atexit hook that kills the browser; keep the solved window alive.
+try:
+    atexit.unregister(_uc_util.deconstruct_browser)
+except Exception:
+    pass
 
 CHROME = '/home/intelirain/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'
 
@@ -35,11 +41,18 @@ def suggested_cap_wait_ms(sample):
 async def main():
     url = sys.argv[1]
     wait = int(sys.argv[2]) if len(sys.argv) > 2 else 30000
-    profile_dir = tempfile.mkdtemp(prefix='nodriver-', dir='/tmp/opencode')
+    # Persistent profile + CDP port so the solved Chromium window stays open after the tool returns.
+    profile_dir = '/tmp/opencode/chromium-persistent-profile'
+    os.makedirs(profile_dir, exist_ok=True)
     browser = None
     ip_cap_retries = 0
     try:
-        browser = await uc.start(headless=False, browser_executable_path=CHROME, sandbox=False, user_data_dir=profile_dir)
+        browser = await uc.start(headless=False, browser_executable_path=CHROME, sandbox=False, user_data_dir=profile_dir,
+                                 browser_args=['--remote-debugging-port=9223', '--window-size=1280,900'])
+        try:
+            browser._keep_open = True
+        except Exception:
+            pass
         page = await browser.get(url)
         start = asyncio.get_event_loop().time()
         while (asyncio.get_event_loop().time() - start) * 1000 < wait:
@@ -66,13 +79,10 @@ async def main():
         solved = (not any(p in final_sample.lower() for p in CHALLENGE_PATTERNS)
                   and not detect_ip_cap(title, text))
         print(json.dumps({'ok': True, 'url': url, 'title': title, 'text': text, 'solved': solved,
-                          'ipCap': ip_cap_retries > 0, 'ipCapRetries': ip_cap_retries}))
+                          'ipCap': ip_cap_retries > 0, 'ipCapRetries': ip_cap_retries,
+                          'persistent': True, 'cdp': 'http://127.0.0.1:9223', 'profile': profile_dir}))
     finally:
-        try:
-            if browser is not None:
-                browser.stop()
-        except Exception:
-            pass
-        shutil.rmtree(profile_dir, ignore_errors=True)
+        # Keep the window and profile alive for follow-up inspection via CDP.
+        pass
 
 asyncio.run(main())
